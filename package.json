@@ -42,6 +42,7 @@
     "knip:report": "knip --no-exit-code"
   },
   "dependencies": {
+    "@aptabase/tauri": "github:aptabase/tauri-plugin-aptabase#de77faeca37f6192ac669c5e74899930afe708a2",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

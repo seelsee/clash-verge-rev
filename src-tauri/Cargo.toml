@@ -106,6 +106,9 @@ webpki-roots = "1.0.9"
 dark-light = { git = "https://github.com/rust-dark-light/dark-light" }
 bytes = "1.12.1"
 tokio-util = { version = "0.7.19", features = ["time"] }
+tauri-plugin-aptabase = { git = "https://github.com/aptabase/tauri-plugin-aptabase", rev = "de77faeca37f6192ac669c5e74899930afe708a2", default-features = false, features = [
+  "rustls-tls",
+] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.189"

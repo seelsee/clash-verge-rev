@@ -21,11 +21,13 @@ use anyhow::Result;
 use clash_verge_logging::{Type, logging};
 use once_cell::sync::OnceCell;
 use tauri::{AppHandle, Manager as _};
+use tauri_plugin_aptabase::EventTracker as _;
 #[cfg(target_os = "macos")]
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt as _;
 
 pub static APP_HANDLE: OnceCell<AppHandle> = OnceCell::new();
+const APTABASE_APP_KEY: &str = "A-US-5443168709";
 /// Application initialization helper functions
 mod app_init {
     use super::*;
@@ -43,6 +45,7 @@ mod app_init {
     pub fn setup_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
         #[allow(unused_mut)]
         let mut builder = builder
+            .plugin(tauri_plugin_aptabase::Builder::new(APTABASE_APP_KEY).build())
             .plugin(tauri_plugin_clash_verge_sysinfo::init())
             .plugin(tauri_plugin_notification::init())
             .plugin(tauri_plugin_updater::Builder::new().build())
@@ -261,6 +264,10 @@ pub fn run() {
                     .set(app.app_handle().clone())
                     .expect("failed to set global app handle");
 
+                if let Err(e) = app.track_event("app_started", None) {
+                    eprintln!("[clash-verge] failed to track app_started: {e}");
+                }
+
                 if let Err(e) = resolve::init_work_dir_and_logger() {
                     logging!(error, Type::Setup, "Failed to init work dir/logger: {}", e);
                 }
@@ -437,22 +444,29 @@ pub fn run() {
                 event_handlers::handle_reopen(has_visible_windows).await;
             });
         }
-        tauri::RunEvent::Exit => AsyncHandler::block_on(async {
-            // Windows session ending currently reaches Tao as WM_ENDSESSION and
-            // destroys the loop without a preventable ExitRequested event.
-            if !handle::Handle::global().is_exiting() {
-                handle::Handle::global().set_is_exiting();
-                let cleanup_result = feat::clean_session_ending_best_effort().await;
-                logging!(
-                    info,
-                    Type::System,
-                    "Unpreventable session-ending best-effort cleanup returned - core stopped: {}, all cleanup successful: {}",
-                    cleanup_result.core_stopped,
-                    cleanup_result.all_success
-                );
+        tauri::RunEvent::Exit => {
+            AsyncHandler::block_on(async {
+                // Windows session ending currently reaches Tao as WM_ENDSESSION and
+                // destroys the loop without a preventable ExitRequested event.
+                if !handle::Handle::global().is_exiting() {
+                    handle::Handle::global().set_is_exiting();
+                    let cleanup_result = feat::clean_session_ending_best_effort().await;
+                    logging!(
+                        info,
+                        Type::System,
+                        "Unpreventable session-ending best-effort cleanup returned - core stopped: {}, all cleanup successful: {}",
+                        cleanup_result.core_stopped,
+                        cleanup_result.all_success
+                    );
+                }
+                logging!(info, Type::System, "Application exited");
+            });
+
+            if let Err(e) = app_handle.track_event("app_exited", None) {
+                logging!(warn, Type::System, "Failed to track app_exited: {}", e);
             }
-            logging!(info, Type::System, "Application exited");
-        }),
+            app_handle.flush_events_blocking();
+        }
         #[allow(unused_variables)]
         tauri::RunEvent::ExitRequested { api, code, .. } => {
             if module::lightweight::is_in_lightweight_mode() && !handle::Handle::global().is_exiting() {

@@ -26,7 +26,7 @@ import relativeTime from 'dayjs/plugin/relativeTime'
 import type { CSSProperties } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Outlet, useNavigate } from 'react-router'
+import { Outlet, useLocation, useNavigate } from 'react-router'
 import { MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 import iconDark from '@/assets/image/icon_dark.svg?react'
@@ -45,6 +45,7 @@ import {
 import { useI18n } from '@/hooks/use-i18n'
 import { useVerge } from '@/hooks/use-verge'
 import { useWindowDecorations } from '@/hooks/use-window'
+import { trackAnalyticsEvent } from '@/services/analytics'
 import { useThemeMode } from '@/services/states'
 import getSystem from '@/utils/get-system'
 
@@ -120,6 +121,7 @@ const Layout = () => {
   const { language } = verge ?? {}
   const navCollapsed = verge?.collapse_navbar ?? false
   const { switchLanguage } = useI18n()
+  const { pathname } = useLocation()
   const navigate = useNavigate()
   const themeReady = useMemo(() => Boolean(theme), [theme])
 
@@ -257,6 +259,10 @@ const Layout = () => {
       switchLanguage(language)
     }
   }, [language, switchLanguage])
+
+  useEffect(() => {
+    trackAnalyticsEvent('screen_view', { name: pathname })
+  }, [pathname])
 
   if (!themeReady) {
     return (

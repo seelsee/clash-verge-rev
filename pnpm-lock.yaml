@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@aptabase/tauri':
+        specifier: github:aptabase/tauri-plugin-aptabase#de77faeca37f6192ac669c5e74899930afe708a2
+        version: https://codeload.github.com/aptabase/tauri-plugin-aptabase/tar.gz/de77faeca37f6192ac669c5e74899930afe708a2
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -272,6 +275,10 @@ packages:
 
   '@actions/http-client@3.0.2':
     resolution: {integrity: sha512-JP38FYYpyqvUsz+Igqlc/JG6YO9PaKuvqjM3iGvaLqFnJ7TFmcLyy2IDrY0bI0qCQug8E9K+elv5ZNfw62ZJzA==}
+
+  '@aptabase/tauri@https://codeload.github.com/aptabase/tauri-plugin-aptabase/tar.gz/de77faeca37f6192ac669c5e74899930afe708a2':
+    resolution: {gitHosted: true, integrity: sha512-6dPKCaHb1scKOc6mVLR4DJc2V2Adnht/dTtat/MU1bb0Wo5TgwRrwQc4ULtpBRsxLWRy75Sxthd5/8GS1nb43Q==, tarball: https://codeload.github.com/aptabase/tauri-plugin-aptabase/tar.gz/de77faeca37f6192ac669c5e74899930afe708a2}
+    version: 0.6.0
 
   '@asamuzakjp/css-color@6.0.5':
     resolution: {integrity: sha512-mbhpPMmnw/kwW19aRNmSUl1QzLbdGo1SCuE49BT98MNwqF6zaHb3o2owssFc/PEO/4t2UjqtCNwocuDtJornzA==}
@@ -4170,6 +4177,11 @@ snapshots:
     dependencies:
       tunnel: 0.0.6
       undici: 6.28.0
+
+  '@aptabase/tauri@https://codeload.github.com/aptabase/tauri-plugin-aptabase/tar.gz/de77faeca37f6192ac669c5e74899930afe708a2':
+    dependencies:
+      '@tauri-apps/api': 2.11.1
+      tslib: 2.8.1
 
   '@asamuzakjp/css-color@6.0.5':
     dependencies:
