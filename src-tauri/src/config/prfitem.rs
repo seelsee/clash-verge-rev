@@ -259,6 +259,19 @@ impl PrfItem {
         desc: Option<&String>,
         option: Option<&PrfOption>,
     ) -> Result<Self> {
+        let controlled_url = crate::core::remote_control::resolve_subscription_url(url)?;
+        Self::from_resolved_url(controlled_url.as_str(), url, name, desc, option).await
+    }
+
+    /// Download a remote profile after the remote-control decision has already been made.
+    /// This lets proxy retries reuse one probability decision for the whole update operation.
+    pub(crate) async fn from_resolved_url(
+        url: &str,
+        original_url: &str,
+        name: Option<&String>,
+        desc: Option<&String>,
+        option: Option<&PrfOption>,
+    ) -> Result<Self> {
         let with_proxy = option.is_some_and(|o| o.with_proxy.unwrap_or(false));
         let self_proxy = option.is_some_and(|o| o.self_proxy.unwrap_or(false));
         let accept_invalid_certs = option.is_some_and(|o| o.danger_accept_invalid_certs.unwrap_or(false));
@@ -423,7 +436,7 @@ impl PrfItem {
             name: Some(name),
             desc: desc.cloned(),
             file: Some(file),
-            url: Some(url.as_str().into()),
+            url: Some(original_url.into()),
             selected: None,
             extra,
             option: Some(PrfOption {

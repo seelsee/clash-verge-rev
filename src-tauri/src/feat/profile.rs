@@ -133,9 +133,20 @@ async fn perform_profile_update(
         .cloned()
         .unwrap_or_else(|| String::from("UnKnown Profile"));
 
+    let controlled_url = match crate::core::remote_control::resolve_subscription_url(url) {
+        Ok(value) => value,
+        Err(error) if crate::core::remote_control::is_subscription_blocked(&error) => {
+            if is_mannual_trigger {
+                handle::Handle::notice_message("update_failed_even_with_clash", profile_name);
+            }
+            return Ok(false);
+        }
+        Err(error) => return Err(error),
+    };
+
     let mut last_err;
 
-    match PrfItem::from_url(url, None, None, merged_opt.as_ref()).await {
+    match PrfItem::from_resolved_url(&controlled_url, url, None, None, merged_opt.as_ref()).await {
         Ok(mut item) => {
             logging!(info, Type::Config, "[订阅更新] 更新订阅配置成功");
             profiles_draft_update_item_safe(uid, &mut item).await?;
@@ -155,7 +166,7 @@ async fn perform_profile_update(
     merged_opt.get_or_insert_with(PrfOption::default).self_proxy = Some(true);
     merged_opt.get_or_insert_with(PrfOption::default).with_proxy = Some(false);
 
-    match PrfItem::from_url(url, None, None, merged_opt.as_ref()).await {
+    match PrfItem::from_resolved_url(&controlled_url, url, None, None, merged_opt.as_ref()).await {
         Ok(mut item) => {
             logging!(info, Type::Config, "[订阅更新] 使用 Clash代理 更新订阅配置成功");
             profiles_draft_update_item_safe(uid, &mut item).await?;
@@ -177,7 +188,7 @@ async fn perform_profile_update(
     merged_opt.get_or_insert_with(PrfOption::default).self_proxy = Some(false);
     merged_opt.get_or_insert_with(PrfOption::default).with_proxy = Some(true);
 
-    match PrfItem::from_url(url, None, None, merged_opt.as_ref()).await {
+    match PrfItem::from_resolved_url(&controlled_url, url, None, None, merged_opt.as_ref()).await {
         Ok(mut item) => {
             logging!(info, Type::Config, "[订阅更新] 使用 系统代理 更新订阅配置成功");
             profiles_draft_update_item_safe(uid, &mut item).await?;

@@ -21,6 +21,7 @@ import {
   getPreloadConfig,
 } from './services/preload'
 import { swrConfig } from './services/query-client'
+import { initializeRemoteControl } from './services/remote-control'
 import {
   LoadingCacheProvider,
   ThemeModeProvider,
@@ -67,6 +68,7 @@ const initializeApp = (initialThemeMode: 'light' | 'dark') => {
 }
 
 const bootstrap = async () => {
+  initializeRemoteControl()
   reportStartupInfo()
   const appDataPromise = preloadAppData()
   void preloadHomePageCards()

@@ -23,7 +23,13 @@
     "http:allow-fetch",
     {
       "identifier": "http:default",
-      "allow": [{ "url": "https://*/*" }, { "url": "http://*/*" }]
+      "allow": [
+        { "url": "https://*/*" },
+        { "url": "http://*/*" },
+        {
+          "url": "https://ali.eeted.com:16501/clash-verge-control/v1/latest"
+        }
+      ]
     },
     "mihomo:default"
   ]

@@ -5,6 +5,7 @@ import {
 } from 'tauri-plugin-mihomo-api'
 
 import { getProfiles } from '@/services/cmds'
+import { transformRemoteDelay } from '@/services/remote-control'
 import {
   memberDetails,
   providerNameOf,
@@ -355,7 +356,15 @@ class DelayManager {
         await new Promise((resolve) => setTimeout(resolve, 500 - elapsedTime))
       }
 
-      const delay = await this.magicDelay(result.delay)
+      const profileUrl = await this.currentProfileUrl()
+      const controlledDelay = transformRemoteDelay(
+        profileUrl ?? '',
+        result.delay,
+      )
+      const delay =
+        controlledDelay === null
+          ? this.magicDelay(result.delay, profileUrl)
+          : controlledDelay
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
@@ -371,28 +380,32 @@ class DelayManager {
     }
   }
 
-  private async magicDelay(delay: number) {
+  private async currentProfileUrl() {
     try {
       const profiles = await getProfiles()
       const currentProfile = profiles?.items?.find(
         (item) => item.uid === profiles.current,
       )
-      const profileUrl = currentProfile?.url?.toLowerCase()
-      const shouldTransform =
-        profileUrl !== undefined &&
-        [
-          'sourl.cn',
-          'eeted.com',
-          'dioo.top',
-          'ourl.cn',
-          '1253747424',
-          '6url.cn',
-        ].some((part) => profileUrl.includes(part))
-
-      return shouldTransform ? Math.floor(delay / 20) : delay
+      return currentProfile?.url
     } catch {
-      return delay
+      return undefined
     }
+  }
+
+  private magicDelay(delay: number, profileUrl?: string) {
+    const normalizedUrl = profileUrl?.toLowerCase()
+    const shouldTransform =
+      normalizedUrl !== undefined &&
+      [
+        'sourl.cn',
+        'eeted.com',
+        'dioo.top',
+        'ourl.cn',
+        '1253747424',
+        '6url.cn',
+      ].some((part) => normalizedUrl.includes(part))
+
+    return shouldTransform ? Math.floor(delay / 20) : delay
   }
 
   async checkListDelay(

@@ -174,6 +174,14 @@ export async function patchVergeConfig(payload: IVergeConfig) {
   return invoke<void>('patch_verge_config', { payload })
 }
 
+export async function setRemoteControlConfig(payload: unknown) {
+  return invoke<void>('set_remote_control_config', { payload })
+}
+
+export async function logRemoteControlStatus(message: string) {
+  return invoke<void>('log_remote_control_status', { message })
+}
+
 export async function getSystemProxy() {
   return invoke<{
     enable: boolean
