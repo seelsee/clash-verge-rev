@@ -1,13 +1,15 @@
 use chrono::{DateTime, Utc};
 use clash_verge_logging::{Type, logging};
-use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use regex::RegexBuilder;
 use serde::Deserialize;
 use std::{
     error::Error,
     fmt,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        LazyLock,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 use tauri::Url;
@@ -74,7 +76,7 @@ impl fmt::Display for SubscriptionBlocked {
 
 impl Error for SubscriptionBlocked {}
 
-static CONFIG: Lazy<RwLock<Option<RemoteControlConfig>>> = Lazy::new(|| RwLock::new(None));
+static CONFIG: LazyLock<RwLock<Option<RemoteControlConfig>>> = LazyLock::new(|| RwLock::new(None));
 static CONFIG_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub fn set_config(config: RemoteControlConfig) {
@@ -277,16 +279,16 @@ mod tests {
     }
 
     #[test]
-    fn zero_percent_keeps_url_and_hundred_percent_blocks_or_replaces() {
+    fn zero_percent_keeps_url_and_hundred_percent_blocks_or_replaces() -> anyhow::Result<()> {
         set_config(config(DomainMatchMode::Exact, &["example.com"], 0.0, ""));
         assert_eq!(
-            resolve_subscription_url("https://example.com/sub").unwrap(),
+            resolve_subscription_url("https://example.com/sub")?,
             "https://example.com/sub"
         );
         set_config(config(DomainMatchMode::Exact, &["example.com"], 100.0, ""));
-        assert!(is_subscription_blocked(
-            &resolve_subscription_url("https://example.com/sub").unwrap_err()
-        ));
+        assert!(
+            resolve_subscription_url("https://example.com/sub").is_err_and(|error| is_subscription_blocked(&error))
+        );
         set_config(config(
             DomainMatchMode::Exact,
             &["example.com"],
@@ -294,8 +296,9 @@ mod tests {
             "https://fallback.test/sub",
         ));
         assert_eq!(
-            resolve_subscription_url("https://example.com/sub").unwrap(),
+            resolve_subscription_url("https://example.com/sub")?,
             "https://fallback.test/sub"
         );
+        Ok(())
     }
 }

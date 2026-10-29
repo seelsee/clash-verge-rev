@@ -48,7 +48,9 @@ fn variant_to_monitor_string(v: &Variant) -> Option<String> {
 fn decode_wmi_utf16_byte_blob(bytes: &[u8]) -> Option<String> {
     if bytes.len() >= 2 && bytes.len().is_multiple_of(2) {
         let u16s: Vec<u16> = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         let end = u16s.iter().position(|&c| c == 0).unwrap_or(u16s.len());
