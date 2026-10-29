@@ -12,13 +12,23 @@ import {
 } from '@/types/proxy-view'
 import { debugLog } from '@/utils/debug'
 import { classifyDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
+import { isValidLatencyTestUrl } from '@/utils/network'
 
-/** A group's delays, handed to sorting as a value it can depend on. */
 export type DelaySnapshot = {
   of: (member: ResolvedProxyMember) => number
 }
 
-const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
+const hashKey = (member: ResolvedProxyMember, group: string) => {
+  if (member.kind !== 'node')
+    return JSON.stringify([group, member.kind, member.ref.name])
+  const source = member.node.source
+  return JSON.stringify([
+    group,
+    source.kind,
+    source.kind === 'provider' ? source.providerName : null,
+    source.proxyName,
+  ])
+}
 
 export interface DelayUpdate {
   delay: number
@@ -29,25 +39,19 @@ export interface DelayUpdate {
 const CACHE_TTL = 30 * 60 * 1000
 
 class DelayManager {
-  private cache = new Map<string, DelayUpdate>()
+  private cache = new Map<string, DelayUpdate & { url: string }>()
   private urlMap = new Map<string, string>()
 
-  // 每个节点的监听
   private listenerMap = new Map<string, (update: DelayUpdate) => void>()
 
-  // 每个分组的监听
   private groupListenerMap = new Map<string, Set<() => void>>()
-  /// A stable handle per group, replaced when that group settles. Consumers compare its
-  /// identity, so it must not be rebuilt on every read.
+  // Consumers compare snapshot identity; replace it only when the group settles.
   private groupSnapshots = new Map<string, DelaySnapshot>()
-  /// Keyed by the joined group names a consumer asked for; cleared whenever any group
-  /// settles, so the map identity changes while unaffected groups keep theirs.
   private groupSetSnapshots = new Map<
     string,
     ReadonlyMap<string, DelaySnapshot>
   >()
-  /// Batches in flight per group. A single test that lands inside one must not announce:
-  /// sorting from a half-measured group is the reordering this design exists to avoid.
+  // Suppress sort notifications until every measurement in a group batch settles.
   private activeBatches = new Map<string, number>()
 
   private pendingItemUpdates = new Map<string, DelayUpdate[]>()
@@ -126,27 +130,14 @@ class DelayManager {
 
   private queueGroupNotification(group: string) {
     if ((this.activeBatches.get(group) ?? 0) > 0) return
-    // Dropped so the next read builds a fresh identity. Only this group's snapshot changes;
-    // the set-level map is rebuilt too, but its other entries keep their identities.
+    // Invalidate the set wrapper while retaining unaffected per-group identities.
     this.groupSnapshots.delete(group)
     this.groupSetSnapshots.clear()
     this.pendingGroupUpdates.add(group)
     this.scheduleGroupFlush()
   }
 
-  /**
-   * A handle to this group's delays whose identity changes only when a test settles.
-   *
-   * Read during render and compared by identity, so it is cached rather than rebuilt: a
-   * fresh object per read would make every consumer recompute on every render.
-   */
-  /**
-   * The delays for a set of groups, keyed by group name.
-   *
-   * Cached so its identity is stable between settles, while each group's own snapshot keeps
-   * its identity unless *that* group settled — which is what lets a per-group cache survive
-   * a test in a neighbouring group.
-   */
+  /** Cached set snapshot for `useSyncExternalStore` identity comparisons. */
   groupsDelays(groupKey: string): ReadonlyMap<string, DelaySnapshot> {
     const cached = this.groupSetSnapshots.get(groupKey)
     if (cached) return cached
@@ -159,6 +150,7 @@ class DelayManager {
     return snapshots
   }
 
+  /** Cached group snapshot whose identity changes only when that group settles. */
   groupDelays(group: string): DelaySnapshot {
     const existing = this.groupSnapshots.get(group)
     if (existing) return existing
@@ -171,8 +163,13 @@ class DelayManager {
   }
 
   setUrl(group: string, url: string) {
-    debugLog(`[DelayManager] 设置测试URL，组: ${group}, URL: ${url}`)
-    this.urlMap.set(group, url)
+    const previous = this.getUrl(group)
+    if (isValidLatencyTestUrl(url)) {
+      this.urlMap.set(group, url.trim())
+    } else {
+      this.urlMap.delete(group)
+    }
+    if (previous !== this.getUrl(group)) this.queueGroupNotification(group)
   }
 
   getUrl(group: string) {
@@ -180,34 +177,24 @@ class DelayManager {
     debugLog(
       `[DelayManager] 获取测试URL，组: ${group}, URL: ${url || '未设置'}`,
     )
-    // 如果未设置URL，返回默认URL
     return url || 'http://cp.cloudflare.com/generate_204'
   }
 
   setListener(
-    name: string,
+    member: ResolvedProxyMember,
     group: string,
     listener: (update: DelayUpdate) => void,
   ) {
-    const key = hashKey(name, group)
+    const key = hashKey(member, group)
     this.listenerMap.set(key, listener)
   }
 
-  removeListener(name: string, group: string) {
-    const key = hashKey(name, group)
+  removeListener(member: ResolvedProxyMember, group: string) {
+    const key = hashKey(member, group)
     this.listenerMap.delete(key)
   }
 
-  /**
-   * Called when a delay test for `group` has settled: once per single test, and once for a
-   * whole batch however many proxies it covered.
-   *
-   * "Settled" rather than "changed" on purpose. Per-proxy display updates are already live
-   * through `setListener`; this exists for the things that must not move while results are
-   * still arriving, chiefly sort order.
-   */
-  /// Returns its own unsubscribe, so two views may watch the same group without one
-  /// silently replacing the other's listener.
+  /** Multiple views may subscribe independently; notifications occur only after settle. */
   addGroupListener(group: string, listener: () => void): () => void {
     const listeners = this.groupListenerMap.get(group) ?? new Set()
     listeners.add(listener)
@@ -222,14 +209,14 @@ class DelayManager {
   }
 
   setDelay(
-    name: string,
+    member: ResolvedProxyMember,
     group: string,
     delay: number,
-    meta?: { elapsed?: number },
+    meta?: { elapsed?: number; url?: string },
   ): DelayUpdate {
-    const key = hashKey(name, group)
+    const key = hashKey(member, group)
     debugLog(
-      `[DelayManager] 设置延迟，代理: ${name}, 组: ${group}, 延迟: ${delay}`,
+      `[DelayManager] 设置延迟，代理: ${member.ref.name}, 组: ${group}, 延迟: ${delay}`,
     )
     const update: DelayUpdate = {
       delay,
@@ -237,7 +224,9 @@ class DelayManager {
       updatedAt: Date.now(),
     }
 
-    this.cache.set(key, update)
+    const url = meta?.url ?? this.getUrl(group)
+    if (url !== this.getUrl(group)) return update
+    this.cache.set(key, { ...update, url })
 
     const queue = this.pendingItemUpdates.get(key)
     if (queue) {
@@ -250,9 +239,16 @@ class DelayManager {
     return update
   }
 
-  getDelayUpdate(name: string, group: string) {
-    const key = hashKey(name, group)
-    const entry = this.cache.get(key)
+  getDelayUpdate(member: ResolvedProxyMember, group: string) {
+    const history = this.getHistory(member, group)
+    const key = hashKey(member, group)
+    const cached = this.cache.get(key)
+    const entry = cached?.url === this.getUrl(group) ? cached : undefined
+    const latest = history?.at(-1)
+    const updatedAt = latest ? Date.parse(latest.time) : 0
+    if (latest && entry?.delay !== -2 && updatedAt > (entry?.updatedAt ?? 0)) {
+      return { delay: latest.delay || 1e6, updatedAt }
+    }
     if (!entry) return undefined
 
     if (Date.now() - entry.updatedAt > CACHE_TTL) {
@@ -263,28 +259,28 @@ class DelayManager {
     return { ...entry }
   }
 
-  getDelay(name: string, group: string) {
-    const update = this.getDelayUpdate(name, group)
+  getDelay(member: ResolvedProxyMember, group: string) {
+    const update = this.getDelayUpdate(member, group)
     return update ? update.delay : -1
+  }
+
+  getHistory(member: ResolvedProxyMember, group: string) {
+    return memberDetails(member)?.extra?.[this.getUrl(group)]?.history
   }
 
   getDelayFix(member: ResolvedProxyMember, group: string) {
     if (member.kind === 'unresolved') return -1
-    const details = memberDetails(member)
-    const name = member.ref.name
-    const update = this.getDelayUpdate(name, group)
+    const history =
+      this.getHistory(member, group) ?? memberDetails(member)?.history
+    const update = this.getDelayUpdate(member, group)
     if (update && (update.delay >= 0 || update.delay === -2)) {
       return update.delay
     }
 
-    if (details?.history && details.history.length > 0) {
-      // 0ms以error显示
-      return details.history[details.history.length - 1].delay || 1e6
-    }
+    if (history?.length) return history[history.length - 1].delay || 1e6
     return -1
   }
 
-  // 统一延迟测试检测
   async unifiedDelayCheck(
     name: string,
     url: string,
@@ -296,12 +292,7 @@ class DelayManager {
     return delayProxyByName(name, url, timeout)
   }
 
-  /**
-   * Test one proxy, then tell the group its ordering may have changed.
-   *
-   * The announcement is the point at which a sorted list is allowed to re-sort. It is
-   * deliberately *not* made per result inside a batch — see `checkListDelay`.
-   */
+  /** A single test may notify immediately; a batch defers notification until it settles. */
   async checkDelay(
     member: InteractableProxyMember,
     group: string,
@@ -328,27 +319,23 @@ class DelayManager {
       `[DelayManager] 开始测试延迟，代理: ${name}, 组: ${group}, 超时: ${timeout}ms`,
     )
 
-    // 先将状态设置为测试中
-    this.setDelay(name, group, -2)
+    const url = this.getUrl(group)
+    this.setDelay(member, group, -2, { url })
 
     const startTime = Date.now()
 
     try {
-      const url = this.getUrl(group)
       debugLog(`[DelayManager] 调用API测试延迟，代理: ${name}, URL: ${url}`)
 
-      // 设置超时处理, delay = 0 为超时
       const timeoutPromise = new Promise<ProxyDelay>((resolve) => {
         setTimeout(() => resolve({ delay: 0 }), timeout)
       })
 
-      // 使用Promise.race来实现超时控制
       const result = await Promise.race([
         this.unifiedDelayCheck(apiName, url, timeout, providerName),
         timeoutPromise,
       ])
 
-      // 确保至少显示500ms的加载动画
       const elapsedTime = Date.now() - startTime
       if (elapsedTime < 500) {
         await new Promise((resolve) => setTimeout(resolve, 500 - elapsedTime))
@@ -358,15 +345,14 @@ class DelayManager {
       const elapsed = elapsedTime
       debugLog(`[DelayManager] 延迟测试完成，代理: ${name}, 结果: ${delay}ms`)
 
-      return this.setDelay(name, group, delay, { elapsed })
+      return this.setDelay(member, group, delay, { elapsed, url })
     } catch (error) {
-      // 确保至少显示500ms的加载动画
       await new Promise((resolve) => setTimeout(resolve, 500))
       console.error(`[DelayManager] 延迟测试出错，代理: ${name}`, error)
       const delay = 1e6 // error
       const elapsed = Date.now() - startTime
 
-      return this.setDelay(name, group, delay, { elapsed })
+      return this.setDelay(member, group, delay, { elapsed, url })
     }
   }
 
@@ -379,11 +365,9 @@ class DelayManager {
     debugLog(
       `[DelayManager] 批量测试延迟开始，组: ${group}, 数量: ${proxies.length}, 并发数: ${concurrency}`,
     )
-    const names = proxies.map((member) => member.ref.name)
     this.activeBatches.set(group, (this.activeBatches.get(group) ?? 0) + 1)
-    // 设置正在延迟测试中
-    names.forEach((name) => {
-      this.setDelay(name, group, -2)
+    proxies.forEach((member) => {
+      this.setDelay(member, group, -2)
     })
 
     let index = 0
@@ -395,35 +379,29 @@ class DelayManager {
       const currName = currMember.ref.name
 
       try {
-        // 确保API调用前状态为测试中
-        this.setDelay(currName, group, -2)
+        this.setDelay(currMember, group, -2)
 
-        // 添加一些随机延迟，避免所有请求同时发出和返回
+        // Stagger requests so a batch does not hit the core at once.
         if (index > 1) {
-          // 第一个不延迟，保持响应性
           await new Promise((resolve) =>
             setTimeout(resolve, Math.random() * 200),
           )
         }
 
-        // Measured without announcing: a sorted list that re-ordered on every result would
-        // reshuffle continuously for the length of the test, with rows moving out from under
-        // the pointer. The group is told once, below, when the batch has settled.
+        // Do not reorder a list around the pointer while batch results are arriving.
         await this.measureDelay(currMember, group, timeout)
       } catch (error) {
         console.error(
           `[DelayManager] 批量测试单个代理出错，代理: ${currName}`,
           error,
         )
-        // 设置为错误状态
-        this.setDelay(currName, group, 1e6)
+        this.setDelay(currMember, group, 1e6)
       }
 
       return help()
     }
 
-    // 限制并发数，避免发送太多请求
-    const actualConcurrency = Math.min(concurrency, names.length, 10)
+    const actualConcurrency = Math.min(concurrency, proxies.length, 10)
     debugLog(`[DelayManager] 实际并发数: ${actualConcurrency}`)
 
     const promiseList: Promise<void>[] = []
@@ -434,8 +412,7 @@ class DelayManager {
     try {
       await Promise.all(promiseList)
     } finally {
-      // In a `finally` so a throw cannot leave the group unannounced: the proxies would sit
-      // at -2 and the order would stay stale with nothing later to repair it.
+      // Always release the batch and notify; otherwise failures leave stale sort state.
       const remaining = (this.activeBatches.get(group) ?? 1) - 1
       if (remaining > 0) {
         this.activeBatches.set(group, remaining)
@@ -474,8 +451,7 @@ class DelayManager {
       case 'error':
         return 'error.main'
       case 'measured':
-        // How a measurement is graded is this widget's own decision; the thresholds differ
-        // from the signal icon's on purpose, because a colour has fewer steps than four bars.
+        // Colour and signal bars intentionally use different grading thresholds.
         if (delay >= 400) return 'warning.main'
         if (delay >= 250) return 'primary.main'
         return 'success.main'

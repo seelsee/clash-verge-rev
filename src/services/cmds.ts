@@ -1,6 +1,8 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
+import type { DownloadEvent } from '@tauri-apps/plugin-updater'
 import dayjs from 'dayjs'
 
+import type { CommandFailure } from '@/services/notice-service'
 import { showNotice } from '@/services/notice-service'
 import type { ProxyViewV1 } from '@/types/proxy-view'
 import { debugLog } from '@/utils/debug'
@@ -82,13 +84,11 @@ export async function getClashInfo() {
   return invoke<IClashInfo | null>('get_clash_info')
 }
 
-// Fault-tolerant current proxy mode read (does not depend on mihomo /configs
-// strict BaseConfig deserialization); used as a fallback for the home mode card.
+// Fallback mode read independent of strict mihomo `/configs` deserialization.
 export async function getClashMode() {
   return invoke<string | null>('get_clash_mode')
 }
 
-// Get runtime config which controlled by verge
 export async function getRuntimeConfig() {
   return invoke<IConfigData | null>('get_runtime_config')
 }
@@ -125,14 +125,13 @@ export async function syncTrayProxySelection() {
   return invoke<void>('sync_tray_proxy_selection')
 }
 
-/**
- * Record which node a group is on, in the current profile.
- *
- * Group and node, not the whole selection list: the merge happens in the backend against the
- * profile as it stands, so two selections made in quick succession cannot overwrite each other.
- */
+/** Sends one selection pair so the backend can merge against current profile state. */
 export async function recordSelectedNode(groupName: string, node: string) {
   return invoke<void>('record_selected_node', { groupName, node })
+}
+
+export async function forgetSelectedNode(groupName: string) {
+  return invoke<void>('forget_selected_node', { groupName })
 }
 
 export async function getProxyView(): Promise<ProxyViewV1> {
@@ -174,6 +173,66 @@ export async function patchVergeConfig(payload: IVergeConfig) {
   return invoke<void>('patch_verge_config', { payload })
 }
 
+export async function setDnsOverride(
+  profileUid: string,
+  enabled: boolean,
+  confirmation?: string,
+) {
+  return invoke<
+    { status: 'applied' } | { status: 'confirmation_required'; source: string }
+  >('set_dns_override', { profileUid, enabled, confirmation })
+}
+
+export async function getDnsConfigContent() {
+  return invoke<string | null>('get_dns_config_content')
+}
+
+export async function saveDnsConfig(dnsConfig: Record<string, unknown>) {
+  return invoke<void>('save_dns_config', { dnsConfig })
+}
+
+export async function validateDnsConfig() {
+  return invoke<ValidationOutcome>('validate_dns_config')
+}
+
+export async function applyDnsConfig(apply: boolean) {
+  return invoke<void>('apply_dns_config', { apply })
+}
+
+export async function takeDnsOverrideNotice() {
+  return invoke<boolean>('take_dns_override_notice')
+}
+
+export type ServiceFallbackNotice =
+  | { kind: 'unavailable' }
+  | { kind: 'coreRejected'; reason: string }
+  | { kind: 'notAutoStarted' }
+
+export async function takeServiceFallbackNotice() {
+  return invoke<ServiceFallbackNotice | null>('take_service_fallback_notice')
+}
+
+export interface CoreFailure {
+  kind: 'startFailed' | 'serviceCoreStopped'
+  detail: string
+}
+
+export async function getCoreStartupError() {
+  return invoke<CoreFailure | null>('get_core_startup_error')
+}
+
+export async function takeServiceRepairNotice() {
+  return invoke<boolean>('take_service_repair_notice')
+}
+
+export async function takeServiceOwnerNotice() {
+  return invoke<string | null>('take_service_owner_notice')
+}
+
+export async function takeDiscardedKeysNotice() {
+  return invoke<string | null>('take_discarded_keys_notice')
+}
+
 export async function getSystemProxy() {
   return invoke<{
     enable: boolean
@@ -205,15 +264,39 @@ export async function getEmbeddedServerPort() {
 }
 
 export async function changeClashCore(clashCore: string) {
-  return invoke<string | null>('change_clash_core', { clashCore })
+  return invoke<CommandFailure | null>('change_clash_core', { clashCore })
 }
 
 export async function restartCore() {
   return invoke<void>('restart_core')
 }
 
+export interface CoreUpgradeReport {
+  /** False when the managed core was already at the latest version. */
+  upgraded: boolean
+  from: string
+  to: string
+}
+
+export async function upgradeClashCore(force = false) {
+  return invoke<CoreUpgradeReport>('upgrade_clash_core', { force })
+}
+
 export async function restartApp() {
   return invoke<void>('restart_app')
+}
+
+export async function installUpdate(
+  version: string,
+  onEvent: (event: DownloadEvent) => void,
+) {
+  const channel = new Channel<DownloadEvent>()
+  channel.onmessage = onEvent
+  return invoke<boolean>('install_update', { version, onEvent: channel })
+}
+
+export async function cancelUpdateDownload() {
+  return invoke<void>('cancel_update_download')
 }
 
 export async function getAppDir() {
@@ -232,12 +315,10 @@ export async function openLogsDir() {
   return invoke<void>('open_logs_dir').catch((err) => showNotice.error(err))
 }
 
-export const openWebUrl = async (url: string) => {
-  try {
-    await invoke('open_web_url', { url })
-  } catch (err: any) {
-    showNotice.error(err)
-  }
+export async function syncRuntimeProviders() {
+  return invoke<void>('sync_runtime_providers').catch((err) => {
+    console.warn('failed to queue the provider cache sync', err)
+  })
 }
 
 export async function cmdTestDelay(url: string) {
@@ -367,7 +448,6 @@ export async function listLocalBackup() {
   return invoke<ILocalBackupFile[]>('list_local_backup')
 }
 
-// 获取当前运行模式
 export type RunningMode = 'Service' | 'Sidecar' | 'NotRunning'
 
 type ServiceHealth =
@@ -383,12 +463,7 @@ type PendingServiceAction =
   | 'reinstall'
   | 'forceReinstall'
 
-/**
- * How the core is running and what backs it, as one consistent snapshot.
- *
- * The derived answers travel with it — `tunCapable`, `serviceUsable`,
- * `serviceNeedsAttention` — so nothing here is recomputed from the raw fields.
- */
+/** Consistent core/service snapshot with backend-derived availability flags. */
 export interface RunState {
   mode: RunningMode
   service: ServiceHealth
@@ -406,27 +481,54 @@ export const getRuntimeState = async () => {
   return invoke<RunState>('get_runtime_state')
 }
 
-// 获取应用运行时间
+export type FailedOperation =
+  | 'systemProxyEnable'
+  | 'systemProxyDisable'
+  | 'systemProxyRestore'
+  | 'systemProxyGuard'
+
+export interface PendingFailure {
+  code: string
+  detail: string
+  operation: FailedOperation
+  sequence: number
+}
+
+export const getPendingFailures = async () => {
+  return invoke<PendingFailure[]>('get_pending_failures')
+}
+
+export interface SidecarFailureSnapshot {
+  revision: number
+  detail: string | null
+}
+
+export const getSidecarFailure = async () => {
+  return invoke<SidecarFailureSnapshot>('get_sidecar_failure')
+}
+
 export const getAppUptime = async () => {
   return invoke<number>('get_app_uptime')
 }
 
-// 安装系统服务
+export type ServiceInstallOutcome =
+  | { status: 'installed' }
+  | { status: 'sidecar'; reason: string }
+
 export const installService = async () => {
-  return invoke<void>('install_service')
+  return invoke<ServiceInstallOutcome>('install_service')
 }
 
-// 卸载系统服务
 export const uninstallService = async () => {
   return invoke<void>('uninstall_service')
 }
 
 export const reinstallService = async () => {
-  return invoke<void>('reinstall_service')
+  return invoke<ServiceInstallOutcome>('reinstall_service')
 }
 
 export const repairService = async () => {
-  return invoke<void>('repair_service')
+  return invoke<ServiceInstallOutcome>('repair_service')
 }
 
 export const continueWithSidecar = async () => {
@@ -481,4 +583,23 @@ export const probeListener = async (request: ListenerProbe) => {
 
 export const saveProxyPorts = async (settings: ProxyPortSettings) => {
   return invoke<SaveProxyPortsOutcome>('save_proxy_ports', { settings })
+}
+
+export interface UnlockItem {
+  name: string
+  status: string
+  region?: string | null
+  check_time?: string | null
+}
+
+export async function getUnlockItems() {
+  return invoke<UnlockItem[]>('get_unlock_items')
+}
+
+export async function checkMediaUnlock(onComplete: Channel<UnlockItem>) {
+  return invoke<UnlockItem[]>('check_media_unlock', { onComplete })
+}
+
+export async function checkMediaUnlockItem(name: string) {
+  return invoke<UnlockItem>('check_media_unlock_item', { name })
 }
