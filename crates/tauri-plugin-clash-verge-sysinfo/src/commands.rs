@@ -2,7 +2,7 @@ use parking_lot::RwLock;
 use serde::Serialize;
 use sysinfo::{Disks, System};
 use tauri::{AppHandle, Runtime, State, command};
-use tauri_plugin_clipboard_manager::{ClipboardExt as _, Error};
+use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 use crate::Platform;
 
@@ -11,7 +11,7 @@ mod windows_display;
 #[cfg(windows)]
 mod windows_hw;
 
-#[derive(Serialize)]
+#[derive(Serialize, specta::Type)]
 pub struct SystemInfo {
     pub system_name: String,
     pub system_version: String,
@@ -36,7 +36,7 @@ impl From<Platform> for SystemInfo {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HardwareInfo {
     pub cpu_brand: String,
@@ -46,7 +46,7 @@ pub struct HardwareInfo {
     pub available_memory_bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HardwareDiskInfo {
     pub name: String,
@@ -54,7 +54,7 @@ pub struct HardwareDiskInfo {
     pub available_bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowsGpuAdapter {
     pub manufacturer: Option<String>,
@@ -64,7 +64,7 @@ pub struct WindowsGpuAdapter {
     pub adapter_ram_bytes: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowsPhysicalDisk {
     pub friendly_name: String,
@@ -72,7 +72,7 @@ pub struct WindowsPhysicalDisk {
     pub media_type: String,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowsMemoryModule {
     pub manufacturer: Option<String>,
@@ -83,7 +83,7 @@ pub struct WindowsMemoryModule {
     pub capacity_bytes: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowsCpuClocks {
     pub name: Option<String>,
@@ -91,7 +91,7 @@ pub struct WindowsCpuClocks {
     pub current_clock_speed_mhz: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowsDisplayMonitor {
     pub instance_name: String,
@@ -102,7 +102,7 @@ pub struct WindowsDisplayMonitor {
     pub diagonal_inches: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowsHardwareExtra {
     pub disks: Vec<HardwareDiskInfo>,
@@ -117,6 +117,7 @@ pub struct WindowsHardwareExtra {
 }
 
 #[command]
+#[specta::specta]
 pub fn get_hardware_info() -> Result<HardwareInfo, String> {
     let mut sys = System::new();
     sys.refresh_cpu_all();
@@ -136,6 +137,7 @@ pub fn get_hardware_info() -> Result<HardwareInfo, String> {
 }
 
 #[command]
+#[specta::specta]
 pub fn get_disks() -> Result<Vec<HardwareDiskInfo>, String> {
     let disks = Disks::new_with_refreshed_list();
     let mut result: Vec<HardwareDiskInfo> = disks
@@ -155,6 +157,7 @@ pub fn get_disks() -> Result<Vec<HardwareDiskInfo>, String> {
 }
 
 #[command]
+#[specta::specta]
 #[allow(clippy::missing_const_for_fn)]
 pub fn get_windows_displays() -> Result<Vec<WindowsDisplayMonitor>, String> {
     #[cfg(windows)]
@@ -168,6 +171,7 @@ pub fn get_windows_displays() -> Result<Vec<WindowsDisplayMonitor>, String> {
 }
 
 #[command]
+#[specta::specta]
 pub fn get_windows_hardware_extra() -> Result<WindowsHardwareExtra, String> {
     #[cfg(windows)]
     {
@@ -180,23 +184,26 @@ pub fn get_windows_hardware_extra() -> Result<WindowsHardwareExtra, String> {
 }
 
 #[command]
-pub fn get_system_info(state: State<'_, RwLock<Platform>>) -> Result<SystemInfo, Error> {
+#[specta::specta]
+pub fn get_system_info(state: State<'_, RwLock<Platform>>) -> Result<SystemInfo, String> {
     let platform = state.inner().read();
     Ok(SystemInfo::from(platform.clone()))
 }
 
 /// 获取应用的运行时间（毫秒）
 #[command]
-pub fn get_app_uptime(state: State<'_, RwLock<Platform>>) -> Result<u128, Error> {
+#[specta::specta]
+pub fn get_app_uptime(state: State<'_, RwLock<Platform>>) -> Result<u128, String> {
     Ok(state.inner().read().appinfo.app_startup_time.elapsed().as_millis())
 }
 
 #[command]
+#[specta::specta]
 pub fn export_diagnostic_info<R: Runtime>(
     app_handle: AppHandle<R>,
     state: State<'_, RwLock<Platform>>,
-) -> Result<(), Error> {
+) -> Result<(), String> {
     let info = state.inner().read().to_string();
     let clipboard = app_handle.clipboard();
-    clipboard.write_text(info)
+    clipboard.write_text(info).map_err(|error| error.to_string())
 }

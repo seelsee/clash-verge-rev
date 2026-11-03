@@ -20,7 +20,7 @@ use crate::{
     process::AsyncHandler,
 };
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteControlConfig {
     pub enabled: bool,
@@ -30,7 +30,7 @@ pub struct RemoteControlConfig {
     pub auto_disconnect: AutoDisconnectControl,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionControl {
     pub enabled: bool,
@@ -42,7 +42,7 @@ pub struct SubscriptionControl {
     pub failure_download_url: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoDisconnectControl {
     pub enabled: bool,
@@ -50,13 +50,13 @@ pub struct AutoDisconnectControl {
     pub max_per_launch: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 pub struct IntervalSeconds {
     pub min: u64,
     pub max: u64,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum DomainMatchMode {
     Exact,
