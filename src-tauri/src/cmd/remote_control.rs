@@ -4,6 +4,7 @@ use clash_verge_logging::{Type, logging};
 
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::unnecessary_wraps, reason = "Preserve the existing IPC result contract")]
 pub fn set_remote_control_config(payload: RemoteControlConfig) -> CmdResult {
     remote_control::set_config(payload);
     Ok(())
