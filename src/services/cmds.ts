@@ -359,19 +359,11 @@ export async function getSystemInfo() {
   return commands.getSystemInfo()
 }
 
-export interface HardwareInfo {
-  cpuBrand: string
-  cpuLogicalCores: number
-  cpuPhysicalCores: number | null
-  totalMemoryBytes: number
-  availableMemoryBytes: number
-}
-
 export async function getHardwareInfo() {
   return commands.getHardwareInfo()
 }
 
-export interface HardwareDiskInfo {
+interface HardwareDiskInfo {
   name: string
   totalBytes: number
   availableBytes: number
@@ -424,15 +416,6 @@ export interface WindowsHardwareExtra {
 
 export async function getWindowsHardwareExtra() {
   return commands.getWindowsHardwareExtra()
-}
-
-export interface WindowsDisplayMonitor {
-  instanceName: string
-  manufacturer: string | null
-  model: string | null
-  widthCm: number | null
-  heightCm: number | null
-  diagonalInches: number | null
 }
 
 export async function getWindowsDisplays() {
